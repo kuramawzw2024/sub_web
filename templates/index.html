@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>视频字幕生成工具</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 24px 32px;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 6px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+
+        .content {
+            padding: 24px 32px;
+        }
+
+        .panel {
+            margin-bottom: 20px;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        .panel-title {
+            background: #f9fafb;
+            padding: 12px 16px;
+            font-weight: 600;
+            font-size: 14px;
+            color: #374151;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .panel-content {
+            padding: 16px;
+        }
+
+        .button-row {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+
+        .model-row {
+            display: flex;
+            align-items: center;
+            margin-bottom: 14px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #5568d3;
+            transform: translateY(-1px);
+        }
+
+        .btn-success {
+            background: #10b981;
+            color: white;
+        }
+
+        .btn-success:hover:not(:disabled) {
+            background: #059669;
+            transform: translateY(-1px);
+        }
+
+        .btn-danger {
+            background: #ef4444;
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #dc2626;
+            transform: translateY(-1px);
+        }
+
+        .btn-secondary {
+            background: #6b7280;
+            color: white;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: #4b5563;
+            transform: translateY(-1px);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .path-bar {
+            background: #f3f4f6;
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-family: Consolas, Monaco, monospace;
+            font-size: 13px;
+            color: #374151;
+            margin-bottom: 12px;
+            word-break: break-all;
+        }
+
+        .file-list {
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .file-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 14px;
+            border-bottom: 1px solid #f3f4f6;
+            cursor: pointer;
+            transition: background 0.15s;
+            gap: 10px;
+        }
+
+        .file-item:last-child {
+            border-bottom: none;
+        }
+
+        .file-item:hover {
+            background: #f9fafb;
+        }
+
+        .file-item.selected {
+            background: #e0e7ff;
+        }
+
+        .file-item.dir {
+            font-weight: 500;
+            color: #667eea;
+        }
+
+        .file-item.parent {
+            color: #6b7280;
+            font-style: italic;
+        }
+
+        .file-icon {
+            font-size: 18px;
+        }
+
+        .file-name {
+            flex: 1;
+            font-size: 14px;
+            color: #374151;
+            word-break: break-all;
+        }
+
+        .selected-info {
+            background: #dbeafe;
+            border-left: 4px solid #3b82f6;
+            padding: 12px 14px;
+            border-radius: 4px;
+            margin-top: 12px;
+            font-size: 13px;
+            color: #1e40af;
+            word-break: break-all;
+        }
+
+        .log-panel {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            font-family: Consolas, Monaco, 'Courier New', monospace;
+            font-size: 13px;
+            padding: 16px;
+            border-radius: 6px;
+            min-height: 300px;
+            max-height: 500px;
+            overflow-y: auto;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .log-line {
+            margin-bottom: 2px;
+        }
+
+        .log-info {
+            color: #4ec9b0;
+        }
+
+        .log-error {
+            color: #f48771;
+        }
+
+        .log-done {
+            color: #b5cea8;
+            font-weight: bold;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 500;
+            margin-left: 10px;
+        }
+
+        .status-idle {
+            background: #e5e7eb;
+            color: #374151;
+        }
+
+        .status-running {
+            background: #fef3c7;
+            color: #92400e;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.6;
+            }
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #9ca3af;
+            padding: 40px 20px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎬 视频字幕批量生成工具</h1>
+            <p>选择文件后点击"生成"按钮执行 process_dir.bat 脚本</p>
+        </div>
+        <div class="content">
+            <div class="panel">
+                <div class="panel-title">📂 文件浏览器</div>
+                <div class="panel-content">
+                    <div class="button-row">
+                        <button class="btn-secondary" onclick="loadDirectory('')">🏠 当前目录</button>
+                        <button class="btn-secondary" onclick="refreshDirectory()">🔄 刷新</button>
+                    </div>
+                    <div class="path-bar" id="currentPath">加载中...</div>
+                    <div class="file-list" id="fileList">
+                        <div class="empty-state">正在加载目录...</div>
+                    </div>
+                    <div id="selectedInfo" class="selected-info" style="display:none;">
+                        <strong>已选择文件：</strong><br>
+                        <span id="selectedPath"></span>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-title">
+                    ⚡ 任务操作
+                    <span id="statusBadge" class="status status-idle">空闲</span>
+                </div>
+                <div class="panel-content">
+                    <div class="model-row">
+                        <label for="llmModelSelect" style="font-size:14px;font-weight:500;color:#374151;margin-right:8px;">LLM 翻译模型：</label>
+                        <select id="llmModelSelect" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;color:#374151;background:white;min-width:200px;cursor:pointer;">
+                            <option value="">加载中...</option>
+                        </select>
+                    </div>
+                    <div class="button-row">
+                        <button class="btn-success" id="btnRun" onclick="runScript()">▶️ 生成字幕</button>
+                        <button class="btn-danger" id="btnStop" onclick="stopScript()" disabled>⏹️ 停止</button>
+                        <button class="btn-secondary" id="btnClearLog" onclick="clearLog()">🗑️ 清空日志</button>
+                    </div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-title">📝 运行日志</div>
+                <div class="panel-content">
+                    <div class="log-panel" id="logPanel">
+                        <div style="color:#9ca3af;">日志将在此处实时显示...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentPath = '';
+        let selectedFile = '';
+        let eventSource = null;
+        let isRunning = false;
+
+        function loadDirectory(path) {
+            fetch('/api/browse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: path })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        currentPath = data.current_path;
+                        renderFileList(data);
+                    } else {
+                        alert('加载失败: ' + data.error);
+                    }
+                })
+                .catch(err => alert('网络错误: ' + err));
+        }
+
+        function refreshDirectory() { loadDirectory(currentPath); }
+
+        function renderFileList(data) {
+            document.getElementById('currentPath').textContent = '📍 ' + data.current_path;
+            let html = '';
+
+            if (data.parent_path) {
+                const safeParentPath = data.parent_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                html += `<div class="file-item parent" onclick="loadDirectory('${safeParentPath}')">
+                    <span class="file-icon">⬆️</span>
+                    <span class="file-name">.. (返回上一级)</span>
+                </div>`;
+            }
+            if (data.items.length === 0) {
+                html += '<div class="empty-state">目录为空</div>';
+            } else {
+                data.items.forEach(item => {
+                    const icon = item.is_dir ? '📁' : '📄';
+                    const extraClass = item.is_dir ? 'dir' : '';
+                    const safePath = item.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const safeName = item.name.replace(/'/g, "\\'");
+                    if (item.is_dir) {
+                        html += `<div class="file-item ${extraClass}" onclick="loadDirectory('${safePath}')">
+                            <span class="file-icon">${icon}</span>
+                            <span class="file-name">${item.name}</span>
+                        </div>`;
+                    } else {
+                        html += `<div class="file-item ${extraClass}" data-path="${safePath}" onclick="selectFile(this, '${safePath}')">
+                            <span class="file-icon">${icon}</span>
+                            <span class="file-name">${item.name}</span>
+                        </div>`;
+                    }
+                });
+            }
+            document.getElementById('fileList').innerHTML = html;
+        }
+
+        function selectFile(el, path) {
+            selectedFile = path;
+            document.querySelectorAll('.file-item').forEach(e => e.classList.remove('selected'));
+            el.classList.add('selected');
+            document.getElementById('selectedInfo').style.display = 'block';
+            document.getElementById('selectedPath').textContent = path;
+        }
+
+        function runScript() {
+            if (!selectedFile) { alert('请先选择一个文件！'); return; }
+            if (isRunning) { alert('已有任务正在运行！'); return; }
+            clearLog();
+            setStatusRunning(true);
+            document.getElementById('btnRun').disabled = true;
+            document.getElementById('btnStop').disabled = false;
+
+            const llmModel = document.getElementById('llmModelSelect').value;
+
+            fetch('/api/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ file_path: selectedFile, llm_model: llmModel })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        appendLog('> 任务已启动，正在接收实时日志...\n', 'log-info');
+                        streamLogs(data.session_id);
+                    } else {
+                        appendLog('错误: ' + data.error + '\n', 'log-error');
+                        setStatusRunning(false);
+                        document.getElementById('btnRun').disabled = false;
+                        document.getElementById('btnStop').disabled = true;
+                    }
+                })
+                .catch(err => {
+                    appendLog('启动失败: ' + err + '\n', 'log-error');
+                    setStatusRunning(false);
+                    document.getElementById('btnRun').disabled = false;
+                    document.getElementById('btnStop').disabled = true;
+                });
+        }
+
+        function streamLogs(sessionId) {
+            eventSource = new EventSource('/api/logs/' + sessionId);
+            eventSource.onmessage = function (e) {
+                if (e.data === '__DONE__') {
+                    appendLog('\n======================================\n任务已结束\n', 'log-done');
+                    eventSource.close();
+                    setStatusRunning(false);
+                    document.getElementById('btnRun').disabled = false;
+                    document.getElementById('btnStop').disabled = true;
+                } else if (e.data.trim() !== '') {
+                    appendLog(e.data + '\n');
+                }
+            };
+            eventSource.onerror = function () {
+                eventSource.close();
+                if (isRunning) appendLog('\n[连接断开]\n', 'log-error');
+                setStatusRunning(false);
+                document.getElementById('btnRun').disabled = false;
+                document.getElementById('btnStop').disabled = true;
+            };
+        }
+
+        function stopScript() {
+            if (!confirm('确定要停止当前任务吗？')) return;
+            fetch('/api/stop', { method: 'POST' })
+                .then(res => res.json())
+                .then(() => {
+                    appendLog('\n> 停止命令已发送\n', 'log-error');
+                    if (eventSource) eventSource.close();
+                    setStatusRunning(false);
+                    document.getElementById('btnRun').disabled = false;
+                    document.getElementById('btnStop').disabled = true;
+                });
+        }
+
+        function appendLog(text, className) {
+            const panel = document.getElementById('logPanel');
+            if (panel.firstElementChild && panel.firstElementChild.style.color === 'rgb(156, 163, 175)') {
+                panel.innerHTML = '';
+            }
+            const div = document.createElement('div');
+            div.className = 'log-line ' + (className || '');
+            div.textContent = text;
+            panel.appendChild(div);
+            panel.scrollTop = panel.scrollHeight;
+        }
+
+        function clearLog() {
+            document.getElementById('logPanel').innerHTML = '<div style="color:#9ca3af;">日志已清空...</div>';
+        }
+
+        function setStatusRunning(running) {
+            isRunning = running;
+            const badge = document.getElementById('statusBadge');
+            if (running) { badge.textContent = '运行中'; badge.className = 'status status-running'; }
+            else { badge.textContent = '空闲'; badge.className = 'status status-idle'; }
+        }
+
+        function loadLLMModels() {
+            fetch('/api/llm_models')
+                .then(res => res.json())
+                .then(data => {
+                    const select = document.getElementById('llmModelSelect');
+                    if (data.success && data.models.length > 0) {
+                        select.innerHTML = '';
+                        data.models.forEach((model, i) => {
+                            const opt = document.createElement('option');
+                            opt.value = model;
+                            opt.textContent = model;
+                            if (i === 0) opt.selected = true;
+                            select.appendChild(opt);
+                        });
+                    } else {
+                        select.innerHTML = '<option value="">无可用模型</option>';
+                    }
+                })
+                .catch(err => {
+                    console.error('加载模型列表失败:', err);
+                });
+        }
+
+        loadDirectory('');
+        loadLLMModels();
+    </script>
+</body>
+
+</html>
