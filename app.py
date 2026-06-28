@@ -1,18 +1,87 @@
-from flask import Flask, render_template, request, jsonify, Response
+from flask import Flask, render_template, request, jsonify
 import os
 import subprocess
 import threading
-import queue
 import time
+import json
+import shutil
 from pathlib import Path
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024
 
-log_queues = {}
-process_running = False
-current_process = None
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+TASKS_DIR = os.path.join(SCRIPT_DIR, 'tasks')
 
+# In-memory registry: task_id -> { 'process': Popen|None, 'thread': Thread }
+_active_processes = {}
+_lock = threading.Lock()
+
+os.makedirs(TASKS_DIR, exist_ok=True)
+
+
+# ── helpers ──────────────────────────────────────────────────────────────
+
+def _task_dir(task_id: str) -> str:
+    return os.path.join(TASKS_DIR, task_id)
+
+
+def _meta_path(task_id: str) -> str:
+    return os.path.join(_task_dir(task_id), 'meta.json')
+
+
+def _log_path(task_id: str) -> str:
+    return os.path.join(_task_dir(task_id), 'output.log')
+
+
+def _read_meta(task_id: str) -> dict | None:
+    path = _meta_path(task_id)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
+def _write_meta(task_id: str, meta: dict):
+    with open(_meta_path(task_id), 'w', encoding='utf-8') as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+
+
+def _append_log(task_id: str, text: str):
+    with open(_log_path(task_id), 'a', encoding='utf-8') as f:
+        f.write(text + '\n')
+
+
+def _now_str() -> str:
+    return time.strftime('%Y-%m-%d %H:%M:%S')
+
+
+# ── startup: recover tasks from disk ────────────────────────────────────
+
+def _recover_tasks():
+    """On startup, mark any task that was 'running' as 'interrupted' since the
+    subprocess no longer exists after server restart."""
+    if not os.path.exists(TASKS_DIR):
+        return
+    for name in os.listdir(TASKS_DIR):
+        d = os.path.join(TASKS_DIR, name)
+        if not os.path.isdir(d):
+            continue
+        meta = _read_meta(name)
+        if meta and meta.get('status') == 'running':
+            meta['status'] = 'interrupted'
+            meta['finished_at'] = _now_str()
+            meta['message'] = '服务器重启，进程已丢失'
+            _write_meta(name, meta)
+
+
+_recover_tasks()
+
+
+# ── routes ───────────────────────────────────────────────────────────────
 
 @app.route('/')
 def index():
@@ -36,7 +105,6 @@ def browse():
                 'path': str(d.resolve()).replace('\\', '/'),
                 'is_dir': d.is_dir()
             })
-        # 计算父目录路径，根目录时 parent_path 为 None
         current_resolved = path.resolve()
         parent_resolved = current_resolved.parent
         parent_path = None
@@ -56,8 +124,7 @@ def browse():
 def get_llm_models():
     """Read available LLM models from llm_model.conf."""
     try:
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        conf_path = os.path.join(script_dir, 'llm_model.conf')
+        conf_path = os.path.join(SCRIPT_DIR, 'llm_model.conf')
         if not os.path.exists(conf_path):
             return jsonify({'success': True, 'models': []})
         with open(conf_path, 'r', encoding='utf-8') as f:
@@ -67,9 +134,38 @@ def get_llm_models():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+# ── task list / detail ──────────────────────────────────────────────────
+
+@app.route('/api/tasks', methods=['GET'])
+def list_tasks():
+    """Return all tasks (newest first) from disk."""
+    tasks = []
+    if os.path.exists(TASKS_DIR):
+        for name in os.listdir(TASKS_DIR):
+            if not os.path.isdir(os.path.join(TASKS_DIR, name)):
+                continue
+            meta = _read_meta(name)
+            if meta:
+                tasks.append(meta)
+    tasks.sort(key=lambda t: t.get('created_at', ''), reverse=True)
+    return jsonify({'success': True, 'tasks': tasks})
+
+
+@app.route('/api/tasks/<task_id>/log', methods=['GET'])
+def get_task_log(task_id):
+    """Return the full log content of a task."""
+    log_file = _log_path(task_id)
+    if not os.path.exists(log_file):
+        return jsonify({'success': False, 'error': '日志文件不存在'}), 404
+    with open(log_file, 'r', encoding='utf-8') as f:
+        content = f.read()
+    return jsonify({'success': True, 'log': content})
+
+
+# ── create task ─────────────────────────────────────────────────────────
+
 @app.route('/api/run', methods=['POST'])
 def run_script():
-    global process_running, current_process, log_queues
     data = request.json
     file_path = data.get('file_path', '')
     llm_model = data.get('llm_model', '')
@@ -77,105 +173,172 @@ def run_script():
         return jsonify({'success': False, 'error': '未选择文件'}), 400
     if not os.path.exists(file_path):
         return jsonify({'success': False, 'error': '文件不存在'}), 400
-    if process_running:
-        return jsonify({'success': False, 'error': '已有任务正在运行'}), 400
 
-    try:
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        bat_path = os.path.join(script_dir, 'process_video.bat')
-        if not os.path.exists(bat_path):
-            return jsonify({'success': False, 'error': f'找不到脚本: {bat_path}'}), 400
+    bat_path = os.path.join(SCRIPT_DIR, 'process_video.bat')
+    if not os.path.exists(bat_path):
+        return jsonify({'success': False, 'error': f'找不到脚本: {bat_path}'}), 400
 
-        session_id = str(int(time.time() * 1000))
-        log_queue = queue.Queue()
-        log_queues[session_id] = log_queue
-        process_running = True
+    task_id = str(int(time.time() * 1000))
+    video_name = os.path.basename(file_path)
 
-        def run_bat():
-            global process_running, current_process
-            try:
-                log_queue.put(f'[INFO] 开始执行脚本...')
-                log_queue.put(f'[INFO] 脚本路径: {bat_path}')
-                log_queue.put(f'[INFO] 目标文件: {file_path}')
-                if llm_model:
-                    log_queue.put(f'[INFO] LLM 模型: {llm_model}')
-                log_queue.put('-' * 50)
+    # Build command
+    cmd = ['cmd', '/c', bat_path]
+    if llm_model:
+        cmd.extend(['--llm_model', llm_model])
+    cmd.append(file_path)
 
-                cmd = ['cmd', '/c', bat_path]
-                if llm_model:
-                    cmd.extend(['--llm_model', llm_model])
-                cmd.append(file_path)
+    # Create task directory and metadata
+    os.makedirs(_task_dir(task_id), exist_ok=True)
+    meta = {
+        'task_id': task_id,
+        'file_path': file_path,
+        'video_name': video_name,
+        'llm_model': llm_model,
+        'status': 'running',
+        'created_at': _now_str(),
+        'finished_at': None,
+        'exit_code': None,
+        'message': None,
+    }
+    _write_meta(task_id, meta)
 
-                current_process = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    cwd=script_dir,
-                    text=True,
-                    bufsize=1,
-                    encoding='utf-8',
-                    errors='replace'
-                )
+    # Write initial log lines
+    _append_log(task_id, f'[INFO] 开始执行脚本... {_now_str()}')
+    _append_log(task_id, f'[INFO] 脚本路径: {bat_path}')
+    _append_log(task_id, f'[INFO] 目标文件: {file_path}')
+    if llm_model:
+        _append_log(task_id, f'[INFO] LLM 模型: {llm_model}')
+    _append_log(task_id, '-' * 50)
 
-                for line in current_process.stdout:
-                    line = line.rstrip()
-                    if line:
-                        log_queue.put(line)
-
-                current_process.wait()
-                log_queue.put('-' * 50)
-                log_queue.put(f'[INFO] 脚本执行完成，退出码: {current_process.returncode}')
-            except Exception as e:
-                log_queue.put(f'[ERROR] 执行出错: {str(e)}')
-            finally:
-                log_queue.put('[DONE]')
-                process_running = False
-                current_process = None
-
-        thread = threading.Thread(target=run_bat, daemon=True)
-        thread.start()
-        return jsonify({'success': True, 'session_id': session_id})
-    except Exception as e:
-        process_running = False
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@app.route('/api/logs/<session_id>')
-def get_logs(session_id):
-    log_queue = log_queues.get(session_id)
-
-    def generate():
-        if not log_queue:
-            yield 'data: [ERROR] 会话不存在\n\n'
-            return
-        while True:
-            try:
-                line = log_queue.get(timeout=0.5)
-                if line == '[DONE]':
-                    yield 'data: __DONE__\n\n'
-                    break
-                safe_line = line.replace('\n', ' ').replace('\r', '')
-                yield f'data: {safe_line}\n\n'
-            except queue.Empty:
-                if not process_running and log_queue.empty():
-                    yield 'data: __DONE__\n\n'
-                    break
-                yield 'data: \n\n'
-
-    return Response(generate(), mimetype='text/event-stream')
-
-
-@app.route('/api/stop', methods=['POST'])
-def stop_script():
-    global current_process, process_running
-    if current_process:
+    def run_bat():
+        proc = None
         try:
-            current_process.terminate()
-            process_running = False
-            return jsonify({'success': True, 'message': '已停止'})
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                cwd=SCRIPT_DIR,
+                text=True,
+                bufsize=1,
+                encoding='utf-8',
+                errors='replace'
+            )
+            with _lock:
+                _active_processes[task_id] = {'process': proc, 'killed': threading.Event()}
+
+            for line in proc.stdout:
+                line = line.rstrip()
+                if line:
+                    _append_log(task_id, line)
+
+            proc.wait()
+            exit_code = proc.returncode
+            _append_log(task_id, '-' * 50)
+            _append_log(task_id, f'[INFO] 脚本执行完成，退出码: {exit_code}  {_now_str()}')
+
+            # Check if the task was killed externally; if so, skip status update
+            with _lock:
+                entry = _active_processes.get(task_id)
+                was_killed = entry['killed'].is_set() if entry else False
+
+            if not was_killed:
+                meta['status'] = 'success' if exit_code == 0 else 'failed'
+                meta['exit_code'] = exit_code
+                meta['finished_at'] = _now_str()
+                _write_meta(task_id, meta)
+
         except Exception as e:
-            return jsonify({'success': False, 'error': str(e)}), 500
-    return jsonify({'success': True, 'message': '没有运行中的任务'})
+            _append_log(task_id, f'[ERROR] 执行出错: {str(e)}  {_now_str()}')
+            with _lock:
+                entry = _active_processes.get(task_id)
+                was_killed = entry['killed'].is_set() if entry else False
+            if not was_killed:
+                meta['status'] = 'failed'
+                meta['finished_at'] = _now_str()
+                meta['message'] = str(e)
+                _write_meta(task_id, meta)
+        finally:
+            with _lock:
+                _active_processes.pop(task_id, None)
+
+    thread = threading.Thread(target=run_bat, daemon=True)
+    thread.start()
+    return jsonify({'success': True, 'task_id': task_id})
+
+
+# ── kill task ───────────────────────────────────────────────────────────
+
+@app.route('/api/tasks/<task_id>/kill', methods=['POST'])
+def kill_task(task_id):
+    with _lock:
+        entry = _active_processes.get(task_id)
+    if not entry or not entry.get('process'):
+        # Already finished or not tracked
+        meta = _read_meta(task_id)
+        if meta and meta['status'] == 'running':
+            meta['status'] = 'killed'
+            meta['finished_at'] = _now_str()
+            meta['message'] = '进程不存在，已标记为已终止'
+            _write_meta(task_id, meta)
+        return jsonify({'success': True, 'message': '进程已不存在'})
+
+    proc = entry['process']
+    entry['killed'].set()
+    try:
+        # On Windows, kill the entire process tree
+        subprocess.run(
+            ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        proc.wait(timeout=5)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    meta = _read_meta(task_id)
+    if meta:
+        meta['status'] = 'killed'
+        meta['finished_at'] = _now_str()
+        meta['message'] = '用户手动终止'
+        _write_meta(task_id, meta)
+
+    _append_log(task_id, f'[WARN] 任务已被用户终止  {_now_str()}')
+    return jsonify({'success': True, 'message': '已终止'})
+
+
+# ── delete task ─────────────────────────────────────────────────────────
+
+@app.route('/api/tasks/<task_id>', methods=['DELETE'])
+def delete_task(task_id):
+    # Kill if still running
+    with _lock:
+        entry = _active_processes.get(task_id)
+    if entry and entry.get('process'):
+        proc = entry['process']
+        try:
+            subprocess.run(
+                ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+        except Exception:
+            pass
+
+    # Remove files
+    task_dir = _task_dir(task_id)
+    if os.path.exists(task_dir):
+        shutil.rmtree(task_dir, ignore_errors=True)
+
+    with _lock:
+        _active_processes.pop(task_id, None)
+
+    return jsonify({'success': True})
+
+
+# ── main ────────────────────────────────────────────────────────────────
 
 import argparse
 
@@ -190,6 +353,7 @@ if __name__ == '__main__':
     print('=' * 50)
     print(f'  端口: {port}')
     print(f'  请在浏览器中访问: http://127.0.0.1:{port}')
+    print(f'  任务数据目录: {TASKS_DIR}')
     print('  按 Ctrl+C 退出')
     print('=' * 50)
     app.run(host='127.0.0.1', port=port, debug=False, threaded=True)

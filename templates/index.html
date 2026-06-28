@@ -6,11 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>视频字幕生成工具</title>
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
             font-family: 'Microsoft YaHei', 'Segoe UI', sans-serif;
@@ -33,20 +29,10 @@
             color: white;
             padding: 24px 32px;
         }
+        .header h1 { font-size: 24px; margin-bottom: 6px; }
+        .header p { opacity: 0.9; font-size: 14px; }
 
-        .header h1 {
-            font-size: 24px;
-            margin-bottom: 6px;
-        }
-
-        .header p {
-            opacity: 0.9;
-            font-size: 14px;
-        }
-
-        .content {
-            padding: 24px 32px;
-        }
+        .content { padding: 24px 32px; }
 
         .panel {
             margin-bottom: 20px;
@@ -54,7 +40,6 @@
             border-radius: 8px;
             overflow: hidden;
         }
-
         .panel-title {
             background: #f9fafb;
             padding: 12px 16px;
@@ -62,11 +47,11 @@
             font-size: 14px;
             color: #374151;
             border-bottom: 1px solid #e5e7eb;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
         }
-
-        .panel-content {
-            padding: 16px;
-        }
+        .panel-content { padding: 16px; }
 
         .button-row {
             display: flex;
@@ -74,7 +59,6 @@
             margin-bottom: 12px;
             flex-wrap: wrap;
         }
-
         .model-row {
             display: flex;
             align-items: center;
@@ -82,62 +66,30 @@
         }
 
         button {
-            padding: 10px 20px;
+            padding: 8px 16px;
             border: none;
             border-radius: 6px;
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
             cursor: pointer;
             transition: all 0.2s;
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            gap: 5px;
         }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
 
-        .btn-primary {
-            background: #667eea;
-            color: white;
-        }
-
-        .btn-primary:hover:not(:disabled) {
-            background: #5568d3;
-            transform: translateY(-1px);
-        }
-
-        .btn-success {
-            background: #10b981;
-            color: white;
-        }
-
-        .btn-success:hover:not(:disabled) {
-            background: #059669;
-            transform: translateY(-1px);
-        }
-
-        .btn-danger {
-            background: #ef4444;
-            color: white;
-        }
-
-        .btn-danger:hover:not(:disabled) {
-            background: #dc2626;
-            transform: translateY(-1px);
-        }
-
-        .btn-secondary {
-            background: #6b7280;
-            color: white;
-        }
-
-        .btn-secondary:hover:not(:disabled) {
-            background: #4b5563;
-            transform: translateY(-1px);
-        }
-
-        button:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover:not(:disabled) { background: #5568d3; }
+        .btn-success { background: #10b981; color: white; }
+        .btn-success:hover:not(:disabled) { background: #059669; }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover:not(:disabled) { background: #dc2626; }
+        .btn-secondary { background: #6b7280; color: white; }
+        .btn-secondary:hover:not(:disabled) { background: #4b5563; }
+        .btn-warning { background: #f59e0b; color: white; }
+        .btn-warning:hover:not(:disabled) { background: #d97706; }
+        .btn-sm { padding: 4px 10px; font-size: 12px; }
 
         .path-bar {
             background: #f3f4f6;
@@ -153,10 +105,9 @@
         .file-list {
             border: 1px solid #e5e7eb;
             border-radius: 6px;
-            max-height: 300px;
+            max-height: 260px;
             overflow-y: auto;
         }
-
         .file-item {
             display: flex;
             align-items: center;
@@ -166,39 +117,13 @@
             transition: background 0.15s;
             gap: 10px;
         }
-
-        .file-item:last-child {
-            border-bottom: none;
-        }
-
-        .file-item:hover {
-            background: #f9fafb;
-        }
-
-        .file-item.selected {
-            background: #e0e7ff;
-        }
-
-        .file-item.dir {
-            font-weight: 500;
-            color: #667eea;
-        }
-
-        .file-item.parent {
-            color: #6b7280;
-            font-style: italic;
-        }
-
-        .file-icon {
-            font-size: 18px;
-        }
-
-        .file-name {
-            flex: 1;
-            font-size: 14px;
-            color: #374151;
-            word-break: break-all;
-        }
+        .file-item:last-child { border-bottom: none; }
+        .file-item:hover { background: #f9fafb; }
+        .file-item.selected { background: #e0e7ff; }
+        .file-item.dir { font-weight: 500; color: #667eea; }
+        .file-item.parent { color: #6b7280; font-style: italic; }
+        .file-icon { font-size: 18px; }
+        .file-name { flex: 1; font-size: 14px; color: #374151; word-break: break-all; }
 
         .selected-info {
             background: #dbeafe;
@@ -211,75 +136,126 @@
             word-break: break-all;
         }
 
+        .empty-state {
+            text-align: center;
+            color: #9ca3af;
+            padding: 40px 20px;
+            font-size: 14px;
+        }
+
+        /* ── Task List ── */
+        .task-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        .task-table th {
+            text-align: left;
+            padding: 10px 12px;
+            background: #f9fafb;
+            border-bottom: 2px solid #e5e7eb;
+            color: #6b7280;
+            font-weight: 600;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .task-table td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f3f4f6;
+            color: #374151;
+            vertical-align: middle;
+        }
+        .task-table tr:hover td { background: #f9fafb; }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .badge-running { background: #fef3c7; color: #92400e; animation: pulse 2s infinite; }
+        .badge-success { background: #d1fae5; color: #065f46; }
+        .badge-failed  { background: #fee2e2; color: #991b1b; }
+        .badge-killed  { background: #e5e7eb; color: #374151; }
+        .badge-interrupted { background: #fce7f3; color: #9d174d; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        .task-actions { display: flex; gap: 6px; flex-wrap: nowrap; }
+
+        /* ── Log Modal ── */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-overlay.active { display: flex; }
+
+        .modal {
+            background: white;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 900px;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 25px 60px rgba(0,0,0,0.3);
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 20px;
+            border-bottom: 1px solid #e5e7eb;
+            background: #f9fafb;
+        }
+        .modal-header h3 { font-size: 15px; color: #374151; }
+        .modal-close {
+            background: none;
+            border: none;
+            font-size: 22px;
+            cursor: pointer;
+            color: #9ca3af;
+            padding: 0 4px;
+        }
+        .modal-close:hover { color: #374151; }
+
+        .modal-body {
+            flex: 1;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
         .log-panel {
+            flex: 1;
             background: #1e1e1e;
             color: #d4d4d4;
             font-family: Consolas, Monaco, 'Courier New', monospace;
             font-size: 13px;
             padding: 16px;
-            border-radius: 6px;
-            min-height: 300px;
-            max-height: 500px;
             overflow-y: auto;
             line-height: 1.6;
             white-space: pre-wrap;
             word-break: break-all;
         }
 
-        .log-line {
-            margin-bottom: 2px;
-        }
-
-        .log-info {
-            color: #4ec9b0;
-        }
-
-        .log-error {
-            color: #f48771;
-        }
-
-        .log-done {
-            color: #b5cea8;
-            font-weight: bold;
-        }
-
-        .status {
-            display: inline-block;
-            padding: 4px 10px;
-            border-radius: 12px;
-            font-size: 12px;
-            font-weight: 500;
-            margin-left: 10px;
-        }
-
-        .status-idle {
-            background: #e5e7eb;
-            color: #374151;
-        }
-
-        .status-running {
-            background: #fef3c7;
-            color: #92400e;
-            animation: pulse 2s infinite;
-        }
-
-        @keyframes pulse {
-
-            0%,
-            100% {
-                opacity: 1;
-            }
-
-            50% {
-                opacity: 0.6;
-            }
-        }
-
-        .empty-state {
-            text-align: center;
-            color: #9ca3af;
-            padding: 40px 20px;
-            font-size: 14px;
+        .task-name {
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
     </style>
 </head>
@@ -287,16 +263,17 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>🎬 视频字幕批量生成工具</h1>
-            <p>选择文件后点击"生成"按钮执行 process_dir.bat 脚本</p>
+            <h1>视频字幕批量生成工具</h1>
+            <p>选择视频文件，选择 LLM 模型，点击生成字幕</p>
         </div>
         <div class="content">
+            <!-- File Browser -->
             <div class="panel">
-                <div class="panel-title">📂 文件浏览器</div>
+                <div class="panel-title">文件浏览器</div>
                 <div class="panel-content">
                     <div class="button-row">
-                        <button class="btn-secondary" onclick="loadDirectory('')">🏠 当前目录</button>
-                        <button class="btn-secondary" onclick="refreshDirectory()">🔄 刷新</button>
+                        <button class="btn-secondary" onclick="loadDirectory('')">当前目录</button>
+                        <button class="btn-secondary" onclick="refreshDirectory()">刷新</button>
                     </div>
                     <div class="path-bar" id="currentPath">加载中...</div>
                     <div class="file-list" id="fileList">
@@ -308,11 +285,10 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Create Task -->
             <div class="panel">
-                <div class="panel-title">
-                    ⚡ 任务操作
-                    <span id="statusBadge" class="status status-idle">空闲</span>
-                </div>
+                <div class="panel-title">新建任务</div>
                 <div class="panel-content">
                     <div class="model-row">
                         <label for="llmModelSelect" style="font-size:14px;font-weight:500;color:#374151;margin-right:8px;">LLM 翻译模型：</label>
@@ -321,19 +297,47 @@
                         </select>
                     </div>
                     <div class="button-row">
-                        <button class="btn-success" id="btnRun" onclick="runScript()">▶️ 生成字幕</button>
-                        <button class="btn-danger" id="btnStop" onclick="stopScript()" disabled>⏹️ 停止</button>
-                        <button class="btn-secondary" id="btnClearLog" onclick="clearLog()">🗑️ 清空日志</button>
+                        <button class="btn-success" id="btnRun" onclick="createTask()">生成字幕</button>
                     </div>
                 </div>
             </div>
+
+            <!-- Task List -->
             <div class="panel">
-                <div class="panel-title">📝 运行日志</div>
-                <div class="panel-content">
-                    <div class="log-panel" id="logPanel">
-                        <div style="color:#9ca3af;">日志将在此处实时显示...</div>
-                    </div>
+                <div class="panel-title">
+                    <span>任务列表</span>
+                    <button class="btn-sm btn-secondary" onclick="loadTasks()" style="margin-left:auto;">刷新</button>
                 </div>
+                <div class="panel-content" style="padding:0;">
+                    <table class="task-table">
+                        <thead>
+                            <tr>
+                                <th>文件名</th>
+                                <th>LLM 模型</th>
+                                <th>状态</th>
+                                <th>创建时间</th>
+                                <th>完成时间</th>
+                                <th style="width:180px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="taskTableBody">
+                            <tr><td colspan="6" class="empty-state">加载中...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Log Modal -->
+    <div class="modal-overlay" id="logModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="logModalTitle">任务日志</h3>
+                <button class="modal-close" onclick="closeLogModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="log-panel" id="logPanel"></div>
             </div>
         </div>
     </div>
@@ -341,8 +345,9 @@
     <script>
         let currentPath = '';
         let selectedFile = '';
-        let eventSource = null;
-        let isRunning = false;
+        let refreshTimer = null;
+
+        // ── File Browser ──
 
         function loadDirectory(path) {
             fetch('/api/browse', {
@@ -350,53 +355,51 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: path })
             })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
-                        currentPath = data.current_path;
-                        renderFileList(data);
-                    } else {
-                        alert('加载失败: ' + data.error);
-                    }
-                })
-                .catch(err => alert('网络错误: ' + err));
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    currentPath = data.current_path;
+                    renderFileList(data);
+                } else {
+                    alert('加载失败: ' + data.error);
+                }
+            })
+            .catch(err => alert('网络错误: ' + err));
         }
 
         function refreshDirectory() { loadDirectory(currentPath); }
 
         function renderFileList(data) {
-            document.getElementById('currentPath').textContent = '📍 ' + data.current_path;
-            let html = '';
+            document.getElementById('currentPath').textContent = data.current_path;
+            const list = document.getElementById('fileList');
+            list.innerHTML = '';
 
             if (data.parent_path) {
-                const safeParentPath = data.parent_path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                html += `<div class="file-item parent" onclick="loadDirectory('${safeParentPath}')">
-                    <span class="file-icon">⬆️</span>
-                    <span class="file-name">.. (返回上一级)</span>
-                </div>`;
+                const div = document.createElement('div');
+                div.className = 'file-item parent';
+                div.innerHTML = '<span class="file-icon">..</span><span class="file-name">返回上一级</span>';
+                div.addEventListener('click', () => loadDirectory(data.parent_path));
+                list.appendChild(div);
             }
             if (data.items.length === 0) {
-                html += '<div class="empty-state">目录为空</div>';
-            } else {
-                data.items.forEach(item => {
-                    const icon = item.is_dir ? '📁' : '📄';
-                    const extraClass = item.is_dir ? 'dir' : '';
-                    const safePath = item.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                    const safeName = item.name.replace(/'/g, "\\'");
-                    if (item.is_dir) {
-                        html += `<div class="file-item ${extraClass}" onclick="loadDirectory('${safePath}')">
-                            <span class="file-icon">${icon}</span>
-                            <span class="file-name">${item.name}</span>
-                        </div>`;
-                    } else {
-                        html += `<div class="file-item ${extraClass}" data-path="${safePath}" onclick="selectFile(this, '${safePath}')">
-                            <span class="file-icon">${icon}</span>
-                            <span class="file-name">${item.name}</span>
-                        </div>`;
-                    }
-                });
+                list.innerHTML = '<div class="empty-state">目录为空</div>';
+                return;
             }
-            document.getElementById('fileList').innerHTML = html;
+            data.items.forEach(item => {
+                const icon = item.is_dir ? '[DIR]' : '[FILE]';
+                const div = document.createElement('div');
+                div.className = 'file-item' + (item.is_dir ? ' dir' : '');
+                div.innerHTML = `<span class="file-icon">${icon}</span><span class="file-name">${escHtml(item.name)}</span>`;
+                if (item.is_dir) {
+                    div.addEventListener('click', () => loadDirectory(item.path));
+                } else {
+                    div.dataset.path = item.path;
+                    div.addEventListener('click', function() {
+                        selectFile(this, item.path);
+                    });
+                }
+                list.appendChild(div);
+            });
         }
 
         function selectFile(el, path) {
@@ -407,124 +410,215 @@
             document.getElementById('selectedPath').textContent = path;
         }
 
-        function runScript() {
-            if (!selectedFile) { alert('请先选择一个文件！'); return; }
-            if (isRunning) { alert('已有任务正在运行！'); return; }
-            clearLog();
-            setStatusRunning(true);
-            document.getElementById('btnRun').disabled = true;
-            document.getElementById('btnStop').disabled = false;
+        // ── LLM Models ──
 
+        function loadLLMModels() {
+            fetch('/api/llm_models')
+                .then(r => r.json())
+                .then(data => {
+                    const sel = document.getElementById('llmModelSelect');
+                    if (data.success && data.models.length > 0) {
+                        sel.innerHTML = '';
+                        data.models.forEach((m, i) => {
+                            const opt = document.createElement('option');
+                            opt.value = m;
+                            opt.textContent = m;
+                            if (i === 0) opt.selected = true;
+                            sel.appendChild(opt);
+                        });
+                    } else {
+                        sel.innerHTML = '<option value="">无可用模型</option>';
+                    }
+                })
+                .catch(() => {});
+        }
+
+        // ── Create Task ──
+
+        function createTask() {
+            if (!selectedFile) { alert('请先选择一个文件'); return; }
             const llmModel = document.getElementById('llmModelSelect').value;
+            document.getElementById('btnRun').disabled = true;
 
             fetch('/api/run', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ file_path: selectedFile, llm_model: llmModel })
             })
-                .then(res => res.json())
-                .then(data => {
-                    if (data.success) {
-                        appendLog('> 任务已启动，正在接收实时日志...\n', 'log-info');
-                        streamLogs(data.session_id);
-                    } else {
-                        appendLog('错误: ' + data.error + '\n', 'log-error');
-                        setStatusRunning(false);
-                        document.getElementById('btnRun').disabled = false;
-                        document.getElementById('btnStop').disabled = true;
-                    }
-                })
-                .catch(err => {
-                    appendLog('启动失败: ' + err + '\n', 'log-error');
-                    setStatusRunning(false);
-                    document.getElementById('btnRun').disabled = false;
-                    document.getElementById('btnStop').disabled = true;
-                });
-        }
-
-        function streamLogs(sessionId) {
-            eventSource = new EventSource('/api/logs/' + sessionId);
-            eventSource.onmessage = function (e) {
-                if (e.data === '__DONE__') {
-                    appendLog('\n======================================\n任务已结束\n', 'log-done');
-                    eventSource.close();
-                    setStatusRunning(false);
-                    document.getElementById('btnRun').disabled = false;
-                    document.getElementById('btnStop').disabled = true;
-                } else if (e.data.trim() !== '') {
-                    appendLog(e.data + '\n');
-                }
-            };
-            eventSource.onerror = function () {
-                eventSource.close();
-                if (isRunning) appendLog('\n[连接断开]\n', 'log-error');
-                setStatusRunning(false);
+            .then(r => r.json())
+            .then(data => {
                 document.getElementById('btnRun').disabled = false;
-                document.getElementById('btnStop').disabled = true;
-            };
+                if (data.success) {
+                    loadTasks();
+                    startAutoRefresh();
+                } else {
+                    alert('创建任务失败: ' + data.error);
+                }
+            })
+            .catch(err => {
+                document.getElementById('btnRun').disabled = false;
+                alert('请求失败: ' + err);
+            });
         }
 
-        function stopScript() {
-            if (!confirm('确定要停止当前任务吗？')) return;
-            fetch('/api/stop', { method: 'POST' })
-                .then(res => res.json())
-                .then(() => {
-                    appendLog('\n> 停止命令已发送\n', 'log-error');
-                    if (eventSource) eventSource.close();
-                    setStatusRunning(false);
-                    document.getElementById('btnRun').disabled = false;
-                    document.getElementById('btnStop').disabled = true;
-                });
-        }
+        // ── Task List ──
 
-        function appendLog(text, className) {
-            const panel = document.getElementById('logPanel');
-            if (panel.firstElementChild && panel.firstElementChild.style.color === 'rgb(156, 163, 175)') {
-                panel.innerHTML = '';
-            }
-            const div = document.createElement('div');
-            div.className = 'log-line ' + (className || '');
-            div.textContent = text;
-            panel.appendChild(div);
-            panel.scrollTop = panel.scrollHeight;
-        }
-
-        function clearLog() {
-            document.getElementById('logPanel').innerHTML = '<div style="color:#9ca3af;">日志已清空...</div>';
-        }
-
-        function setStatusRunning(running) {
-            isRunning = running;
-            const badge = document.getElementById('statusBadge');
-            if (running) { badge.textContent = '运行中'; badge.className = 'status status-running'; }
-            else { badge.textContent = '空闲'; badge.className = 'status status-idle'; }
-        }
-
-        function loadLLMModels() {
-            fetch('/api/llm_models')
-                .then(res => res.json())
+        function loadTasks() {
+            fetch('/api/tasks')
+                .then(r => r.json())
                 .then(data => {
-                    const select = document.getElementById('llmModelSelect');
-                    if (data.success && data.models.length > 0) {
-                        select.innerHTML = '';
-                        data.models.forEach((model, i) => {
-                            const opt = document.createElement('option');
-                            opt.value = model;
-                            opt.textContent = model;
-                            if (i === 0) opt.selected = true;
-                            select.appendChild(opt);
-                        });
+                    if (data.success) renderTasks(data.tasks);
+                })
+                .catch(() => {});
+        }
+
+        function statusBadge(status) {
+            const map = {
+                'running':     ['运行中', 'badge-running'],
+                'success':     ['成功',   'badge-success'],
+                'failed':      ['失败',   'badge-failed'],
+                'killed':      ['已终止', 'badge-killed'],
+                'interrupted': ['中断',   'badge-interrupted'],
+            };
+            const entry = map[status] || [escHtml(status), 'badge-killed'];
+            return `<span class="badge ${entry[1]}">${entry[0]}</span>`;
+        }
+
+        function renderTasks(tasks) {
+            const tbody = document.getElementById('taskTableBody');
+            if (tasks.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="empty-state">暂无任务记录</td></tr>';
+                return;
+            }
+            tbody.innerHTML = '';
+            tasks.forEach(t => {
+                const name = t.video_name || t.file_path || t.task_id;
+                const model = t.llm_model || '(默认)';
+                const created = t.created_at || '';
+                const finished = t.finished_at || '-';
+                const isRunning = t.status === 'running';
+
+                let actionsHtml = '';
+                if (isRunning) {
+                    actionsHtml += `<button class="btn-sm btn-warning" data-action="kill">终止</button>`;
+                }
+                actionsHtml += `<button class="btn-sm btn-primary" data-action="log">日志</button>`;
+                actionsHtml += `<button class="btn-sm btn-danger" data-action="delete">删除</button>`;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="task-name" title="${escAttr(t.file_path || '')}">${escHtml(name)}</td>
+                    <td>${escHtml(model)}</td>
+                    <td>${statusBadge(t.status)}</td>
+                    <td>${escHtml(created)}</td>
+                    <td>${escHtml(finished)}</td>
+                    <td><div class="task-actions">${actionsHtml}</div></td>
+                `;
+
+                // Attach event handlers via delegation
+                tr.querySelectorAll('[data-action]').forEach(btn => {
+                    btn.addEventListener('click', function() {
+                        const action = this.dataset.action;
+                        if (action === 'kill') killTask(t.task_id);
+                        else if (action === 'log') viewLog(t.task_id, name);
+                        else if (action === 'delete') deleteTask(t.task_id);
+                    });
+                });
+
+                tbody.appendChild(tr);
+            });
+
+            // Stop auto-refresh if no running tasks
+            const hasRunning = tasks.some(t => t.status === 'running');
+            if (!hasRunning && refreshTimer) {
+                clearInterval(refreshTimer);
+                refreshTimer = null;
+            }
+            // Start auto-refresh if running tasks exist
+            if (hasRunning) startAutoRefresh();
+        }
+
+        // ── Auto-refresh when running tasks exist ──
+
+        function startAutoRefresh() {
+            if (refreshTimer) return;
+            refreshTimer = setInterval(loadTasks, 3000);
+        }
+
+        // ── Kill Task ──
+
+        function killTask(taskId) {
+            if (!confirm('确定要终止此任务吗？')) return;
+            fetch(`/api/tasks/${taskId}/kill`, { method: 'POST' })
+                .then(r => r.json())
+                .then(() => loadTasks())
+                .catch(err => alert('终止失败: ' + err));
+        }
+
+        // ── Delete Task ──
+
+        function deleteTask(taskId) {
+            if (!confirm('确定要删除此任务记录吗？（同时会终止运行中的进程）')) return;
+            fetch(`/api/tasks/${taskId}`, { method: 'DELETE' })
+                .then(r => r.json())
+                .then(() => loadTasks())
+                .catch(err => alert('删除失败: ' + err));
+        }
+
+        // ── View Log ──
+
+        function viewLog(taskId, taskName) {
+            document.getElementById('logModalTitle').textContent = '任务日志 - ' + taskName;
+            document.getElementById('logPanel').innerHTML = '<div style="color:#9ca3af;">加载中...</div>';
+            document.getElementById('logModal').classList.add('active');
+
+            fetch(`/api/tasks/${taskId}/log`)
+                .then(r => r.json())
+                .then(data => {
+                    const panel = document.getElementById('logPanel');
+                    if (data.success) {
+                        panel.textContent = data.log || '(日志为空)';
                     } else {
-                        select.innerHTML = '<option value="">无可用模型</option>';
+                        panel.textContent = '加载失败: ' + (data.error || '未知错误');
                     }
+                    panel.scrollTop = panel.scrollHeight;
                 })
                 .catch(err => {
-                    console.error('加载模型列表失败:', err);
+                    document.getElementById('logPanel').textContent = '请求失败: ' + err;
                 });
         }
+
+        function closeLogModal() {
+            document.getElementById('logModal').classList.remove('active');
+        }
+
+        // Close modal on overlay click
+        document.getElementById('logModal').addEventListener('click', function(e) {
+            if (e.target === this) closeLogModal();
+        });
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeLogModal();
+        });
+
+        // ── Helpers ──
+
+        function escHtml(s) {
+            const d = document.createElement('div');
+            d.textContent = s;
+            return d.innerHTML;
+        }
+
+        function escAttr(s) {
+            return s.replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        }
+
+        // ── Init ──
 
         loadDirectory('');
         loadLLMModels();
+        loadTasks();
     </script>
 </body>
 
