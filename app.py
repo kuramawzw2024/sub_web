@@ -343,13 +343,13 @@ def delete_task(task_id):
 import argparse
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='视频字幕生成 Web 应用')
+    parser = argparse.ArgumentParser(description=' Web 应用')
     parser.add_argument('--port', type=int, default=8282, help='Web 服务端口 (默认: 8282)')
     args = parser.parse_args()
     port = args.port
 
     print('=' * 50)
-    print('  视频字幕生成 Web 应用')
+    print('   Web 应用')
     print('=' * 50)
     print(f'  端口: {port}')
     print(f'  请在浏览器中访问: http://127.0.0.1:{port}')
