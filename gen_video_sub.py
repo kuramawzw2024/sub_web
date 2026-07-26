@@ -7,6 +7,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,49 @@ def delete_uploaded_oss_audio() -> None:
         except SubtitleError as exc:
             # The subtitle file has already been generated; report cleanup failures without failing the run.
             print(f"warning: failed to delete uploaded OSS audio {oss_uri}: {exc}", file=sys.stderr)
+
+
+def setup_local_oss(args: argparse.Namespace) -> None:
+    """Prepare per-process local OSS state on args when --local-oss is enabled.
+
+    Audio chunks are copied into <local_oss_dir>/<pid>/ so that concurrent runs of
+    this script do not overwrite each other's files. The ASR URL is then built from
+    the --local-oss base URL plus <pid>/<filename>.
+    """
+    if not args.local_oss:
+        args.local_oss_base = None
+        args.local_pid = None
+        args.local_pid_dir = None
+        return
+
+    args.local_oss_base = args.local_oss.rstrip("/")
+    args.local_pid = os.getpid()
+    args.local_pid_dir = Path(args.local_oss_dir).expanduser().resolve() / str(args.local_pid)
+    args.local_pid_dir.mkdir(parents=True, exist_ok=True)
+    print(
+        f"Local OSS enabled: copying audio to {args.local_pid_dir}; "
+        f"serving via {args.local_oss_base}/{args.local_pid}/",
+        file=sys.stderr,
+    )
+
+
+def upload_audio_local(audio_path: Path, oss_key: str, args: argparse.Namespace) -> str:
+    """Copy an audio chunk into the per-process local OSS dir and return its public URL."""
+    filename = Path(oss_key).name
+    dest = args.local_pid_dir / filename
+    shutil.copyfile(str(audio_path), str(dest))
+    return f"{args.local_oss_base}/{args.local_pid}/{quote(filename)}"
+
+
+def delete_local_oss_audio(args: argparse.Namespace) -> None:
+    """Remove the per-process local OSS directory after the subtitle file is written."""
+    pid_dir = getattr(args, "local_pid_dir", None)
+    if not pid_dir:
+        return
+    try:
+        shutil.rmtree(str(pid_dir))
+    except OSError as exc:
+        print(f"warning: failed to delete local OSS directory {pid_dir}: {exc}", file=sys.stderr)
 
 
 def http_json(
@@ -279,7 +323,10 @@ def transcribe_audio_chunk(
         f"{chunk['start_ms'] / 60000:.2f}-{chunk['end_ms'] / 60000:.2f} min",
         file=sys.stderr,
     )
-    audio_url = upload_audio(chunk_audio_path, args.bucket, oss_key)
+    if args.local_oss_base:
+        audio_url = upload_audio_local(chunk_audio_path, oss_key, args)
+    else:
+        audio_url = upload_audio(chunk_audio_path, args.bucket, oss_key)
     print(f"Uploaded audio URL: {audio_url}", file=sys.stderr)
     task_id = submit_asr(audio_url, args.api_key, args.audio_language, args.model)
     transcription_url = poll_asr(task_id, args.api_key, args.poll_interval, args.timeout)
@@ -664,6 +711,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--api_key", default=os.getenv("DASHSCOPE_API_KEY"), help="DashScope API key; defaults to DASHSCOPE_API_KEY")
     parser.add_argument("--bucket", default=DEFAULT_BUCKET, help=f"OSS bucket name. Default: {DEFAULT_BUCKET}")
     parser.add_argument("--oss_key", help="OSS object key for the extracted WAV. Default: <input_stem>.wav")
+    parser.add_argument(
+        "--local-oss",
+        dest="local_oss",
+        default=None,
+        help="Local OSS server base URL, e.g. http://t3a.pgrm.run:9349/. When set, audio chunks are "
+             "copied to --local-oss-dir/<pid>/ and served via this URL instead of uploading to Alibaba OSS.",
+    )
+    parser.add_argument(
+        "--local-oss-dir",
+        dest="local_oss_dir",
+        default=str(Path(__file__).resolve().parent / "temp_upload"),
+        help="Local directory that audio chunks are copied into when using --local-oss. "
+             "Default: <script_dir>/temp_upload",
+    )
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"DashScope ASR model. Default: {DEFAULT_MODEL}")
     parser.add_argument("--poll_interval", type=int, default=5, help="Seconds between ASR status polls. Default: 5")
     parser.add_argument("--timeout", type=int, default=3600, help="Maximum seconds to wait for ASR result. Default: 3600")
@@ -683,6 +744,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    setup_local_oss(args)
     video_path = Path(args.input).expanduser().resolve()
 
     if not video_path.exists():
@@ -719,6 +781,7 @@ def main() -> int:
     write_srt_text(srt_text, output_path)
     print(f"Wrote subtitle file: {output_path}", file=sys.stderr)
     delete_uploaded_oss_audio()
+    delete_local_oss_audio(args)
     return 0
 
 

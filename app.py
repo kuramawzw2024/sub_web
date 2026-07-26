@@ -166,13 +166,22 @@ def get_task_log(task_id):
 
 @app.route('/api/run', methods=['POST'])
 def run_script():
+    from urllib.parse import urlparse
+
     data = request.json
     file_path = data.get('file_path', '')
     llm_model = data.get('llm_model', '')
+    local_oss = (data.get('local_oss') or '').strip()
     if not file_path:
         return jsonify({'success': False, 'error': '未选择文件'}), 400
     if not os.path.exists(file_path):
         return jsonify({'success': False, 'error': '文件不存在'}), 400
+
+    # 校验 local_oss：非空时必须是有效的 http/https 地址
+    if local_oss:
+        parsed = urlparse(local_oss)
+        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+            return jsonify({'success': False, 'error': 'Local OSS 地址无效，需为 http:// 或 https:// 开头'}), 400
 
     bat_path = os.path.join(SCRIPT_DIR, 'process_video.bat')
     if not os.path.exists(bat_path):
@@ -185,6 +194,8 @@ def run_script():
     cmd = ['cmd', '/c', bat_path]
     if llm_model:
         cmd.extend(['--llm_model', llm_model])
+    if local_oss:
+        cmd.extend(['--local-oss', local_oss])
     cmd.append(file_path)
 
     # Create task directory and metadata
@@ -194,6 +205,7 @@ def run_script():
         'file_path': file_path,
         'video_name': video_name,
         'llm_model': llm_model,
+        'local_oss': local_oss,
         'status': 'running',
         'created_at': _now_str(),
         'finished_at': None,
@@ -208,6 +220,8 @@ def run_script():
     _append_log(task_id, f'[INFO] 目标文件: {file_path}')
     if llm_model:
         _append_log(task_id, f'[INFO] LLM 模型: {llm_model}')
+    if local_oss:
+        _append_log(task_id, f'[INFO] Local OSS: {local_oss}')
     _append_log(task_id, '-' * 50)
 
     def run_bat():

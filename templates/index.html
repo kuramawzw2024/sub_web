@@ -336,6 +336,10 @@
                             <option value="">加载中...</option>
                         </select>
                     </div>
+                    <div class="model-row">
+                        <label for="localOssInput" style="font-size:14px;font-weight:500;color:#374151;margin-right:8px;">Local OSS：</label>
+                        <input type="text" id="localOssInput" placeholder="可选，例如 http://192.168.1.100:8080" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;color:#374151;min-width:280px;flex:1;">
+                    </div>
                     <div class="button-row">
                         <button class="btn-success" id="btnRun" onclick="createTask()">生成字幕</button>
                     </div>
@@ -480,12 +484,28 @@
         function createTask() {
             if (!selectedFile) { alert('请先选择一个文件'); return; }
             const llmModel = document.getElementById('llmModelSelect').value;
+            const localOss = document.getElementById('localOssInput').value.trim();
+
+            // 校验 Local OSS：非空时必须是有效的 http/https 地址
+            if (localOss) {
+                try {
+                    const u = new URL(localOss);
+                    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+                        alert('Local OSS 地址必须以 http:// 或 https:// 开头');
+                        return;
+                    }
+                } catch (e) {
+                    alert('Local OSS 地址格式无效，请输入正确的 HTTP 地址');
+                    return;
+                }
+            }
+
             document.getElementById('btnRun').disabled = true;
 
             fetch('/api/run', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ file_path: selectedFile, llm_model: llmModel })
+                body: JSON.stringify({ file_path: selectedFile, llm_model: llmModel, local_oss: localOss })
             })
             .then(r => r.json())
             .then(data => {
