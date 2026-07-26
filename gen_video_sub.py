@@ -547,28 +547,43 @@ def translate_srt_chunk(
 ) -> tuple[int, List[Dict[str, Any]], List[Dict[str, Any]]]:
     first_idx, last_idx = chunk[0]["index"], chunk[-1]["index"]
     print(f"Translating subtitles {first_idx}-{last_idx} (chunk {chunk_no})", file=sys.stderr)
-    translated = strip_markdown_fence(call_llm_translate(entries_to_srt_text(chunk), source_language, target_language, args))
-    translated_entries = parse_srt_entries(translated)
-    if not translated_entries:
-        raise SubtitleError(f"LLM returned no parseable SRT entries for chunk {chunk_no}")
-    
-    # 检查是否有缺失的条目，尝试修复
-    expected_indices = {entry["index"] for entry in chunk}
-    received_indices = {int(e["index"]) for e in translated_entries}
-    missing_in_chunk = expected_indices - received_indices
-    if missing_in_chunk:
-        print(f"Warning: Chunk {chunk_no} missing entries: {sorted(missing_in_chunk)}. Attempting fallback...", file=sys.stderr)
-        # 使用原始条目填充缺失的翻译
-        for missing_idx in missing_in_chunk:
-            original_entry = next((e for e in chunk if e["index"] == missing_idx), None)
-            if original_entry:
-                translated_entries.append({
-                    "index": missing_idx,
-                    "timecode": original_entry["timecode"],
-                    "text": f"[UNTRANSLATED] {original_entry['text']}"
-                })
-    
-    return chunk_no, chunk, translated_entries
+
+    try:
+        translated = strip_markdown_fence(call_llm_translate(entries_to_srt_text(chunk), source_language, target_language, args))
+        translated_entries = parse_srt_entries(translated)
+        if not translated_entries:
+            raise SubtitleError(f"LLM returned no parseable SRT entries for chunk {chunk_no}")
+
+        # 检查是否有缺失的条目，尝试修复
+        expected_indices = {entry["index"] for entry in chunk}
+        received_indices = {int(e["index"]) for e in translated_entries}
+        missing_in_chunk = expected_indices - received_indices
+        if missing_in_chunk:
+            print(f"Warning: Chunk {chunk_no} missing entries: {sorted(missing_in_chunk)}. Attempting fallback...", file=sys.stderr)
+            # 使用原始条目填充缺失的翻译
+            for missing_idx in missing_in_chunk:
+                original_entry = next((e for e in chunk if e["index"] == missing_idx), None)
+                if original_entry:
+                    translated_entries.append({
+                        "index": missing_idx,
+                        "timecode": original_entry["timecode"],
+                        "text": f"[UNTRANSLATED] {original_entry['text']}"
+                    })
+
+        return chunk_no, chunk, translated_entries
+
+    except Exception as exc:
+        # 翻译彻底失败，回退使用原始 ASR 字幕（保留原文，保证整体流程不中断）
+        print(
+            f"[WARN] Translation chunk {chunk_no} failed after retries: {exc}\n"
+            f"       Falling back to original ASR subtitles for entries {first_idx}-{last_idx}.",
+            file=sys.stderr,
+        )
+        fallback_entries = [
+            {"index": entry["index"], "timecode": entry["timecode"], "text": entry["text"]}
+            for entry in chunk
+        ]
+        return chunk_no, chunk, fallback_entries
 
 
 def translate_srt_text(srt_text: str, source_language: str, target_language: str, args: argparse.Namespace) -> str:
@@ -594,7 +609,21 @@ def translate_srt_text(srt_text: str, source_language: str, target_language: str
                 chunk_results.append(future.result())
                 print(f"Finished translation chunk {chunk_no}/{len(chunks)}", file=sys.stderr)
             except Exception as exc:
-                raise SubtitleError(f"Translation chunk {chunk_no} failed: {exc}") from exc
+                # 二次兜底：即使 translate_srt_chunk 内部未捕获的异常，也不中断整体流程
+                chunk_data = next((c for cn, c in chunks if cn == chunk_no), None)
+                print(
+                    f"[WARN] Translation chunk {chunk_no} raised unexpected error: {exc}\n"
+                    f"       Falling back to original ASR subtitles for this chunk.",
+                    file=sys.stderr,
+                )
+                if chunk_data:
+                    fallback = [
+                        {"index": e["index"], "timecode": e["timecode"], "text": e["text"]}
+                        for e in chunk_data
+                    ]
+                    chunk_results.append((chunk_no, chunk_data, fallback))
+                else:
+                    raise SubtitleError(f"Translation chunk {chunk_no} failed and no fallback data available: {exc}") from exc
 
     merged: Dict[int, Dict[str, Any]] = {}
     for _chunk_no, chunk, translated_entries in sorted(chunk_results, key=lambda x: x[0]):
