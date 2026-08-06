@@ -227,6 +227,7 @@ def run_script():
     meta = {
         'task_id': task_id,
         'file_path': file_path,
+        'file_dir': os.path.dirname(file_path),
         'video_name': video_name,
         'llm_model': llm_model,
         'local_oss': local_oss,

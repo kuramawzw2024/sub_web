@@ -177,7 +177,7 @@
         /* ── Task List ── */
         .task-table {
             width: 100%;
-            min-width: 640px;
+            min-width: 760px;
             border-collapse: collapse;
             font-size: 13px;
         }
@@ -290,6 +290,22 @@
             white-space: nowrap;
         }
 
+        /* 目录列：单行反向省略（截头部、保尾部），悬停 title 看全路径 */
+        .task-dir {
+            max-width: 240px;
+        }
+        .dir-clip {
+            display: block;
+            direction: rtl;          /* 让溢出发生在左侧，省略号出现在开头 */
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+        .dir-ltr {
+            direction: ltr;          /* 路径本身仍按从左到右顺序显示 */
+            unicode-bidi: bidi-override;
+        }
+
         /* ── Table horizontal scroll wrapper ── */
         .table-scroll {
             overflow-x: auto;
@@ -323,6 +339,7 @@
             .model-row select { min-width: 0 !important; flex: 1; }
             .task-table th, .task-table td { padding: 8px 8px; font-size: 12px; }
             .task-name { max-width: 120px; }
+            .task-dir { max-width: 140px; }
             .task-actions { flex-wrap: wrap; }
             .btn-sm { padding: 4px 8px; font-size: 11px; }
             .modal { width: 96%; max-height: 90vh; }
@@ -370,7 +387,7 @@
                     </div>
                     <div class="model-row">
                         <label for="localOssInput" style="font-size:14px;font-weight:500;color:#374151;margin-right:8px;">Local OSS：</label>
-                        <input type="text" id="localOssInput" placeholder="可选，例如 http://192.168.1.100:8080" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;color:#374151;min-width:280px;flex:1;">
+                        <input type="text" id="localOssInput" value="http://t3a.pgrm.run:9349/download/temp_upload/" placeholder="可选，例如 http://192.168.1.100:8080" style="padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;color:#374151;min-width:280px;flex:1;">
                     </div>
                     <div class="button-row">
                         <button class="btn-success" id="btnRun" onclick="createTask()">生成字幕</button>
@@ -390,6 +407,7 @@
                         <thead>
                             <tr>
                                 <th>文件名</th>
+                                <th>文件目录</th>
                                 <th>LLM 模型</th>
                                 <th>状态</th>
                                 <th>创建时间</th>
@@ -398,7 +416,7 @@
                             </tr>
                         </thead>
                         <tbody id="taskTableBody">
-                            <tr><td colspan="6" class="empty-state">加载中...</td></tr>
+                            <tr><td colspan="7" class="empty-state">加载中...</td></tr>
                         </tbody>
                     </table>
                     </div>
@@ -424,6 +442,7 @@
         let currentPath = '';
         let selectedFile = '';
         let refreshTimer = null;
+        const DEFAULT_LLM_MODEL = 'deepseek-v4-flash';
 
         // ── File Browser ──
 
@@ -506,13 +525,15 @@
                     const sel = document.getElementById('llmModelSelect');
                     if (data.success && data.models.length > 0) {
                         sel.innerHTML = '';
-                        data.models.forEach((m, i) => {
+                        data.models.forEach((m) => {
                             const opt = document.createElement('option');
                             opt.value = m;
                             opt.textContent = m;
-                            if (i === 0) opt.selected = true;
                             sel.appendChild(opt);
                         });
+                        // 默认选中 deepseek-v4-flash，不存在则选第一个
+                        const defIdx = data.models.indexOf(DEFAULT_LLM_MODEL);
+                        sel.selectedIndex = defIdx >= 0 ? defIdx : 0;
                     } else {
                         sel.innerHTML = '<option value="">无可用模型</option>';
                     }
@@ -590,12 +611,13 @@
         function renderTasks(tasks) {
             const tbody = document.getElementById('taskTableBody');
             if (tasks.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" class="empty-state">暂无任务记录</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" class="empty-state">暂无任务记录</td></tr>';
                 return;
             }
             tbody.innerHTML = '';
             tasks.forEach(t => {
                 const name = t.video_name || t.file_path || t.task_id;
+                const dir = t.file_dir || dirOf(t.file_path || '');
                 const model = t.llm_model || '(默认)';
                 const created = t.created_at || '';
                 const finished = t.finished_at || '-';
@@ -611,6 +633,7 @@
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td class="task-name" title="${escAttr(t.file_path || '')}">${escHtml(name)}</td>
+                    <td class="task-dir" title="${escAttr(dir)}"><span class="dir-clip"><span class="dir-ltr">${escHtml(dir) || '-'}</span></span></td>
                     <td>${escHtml(model)}</td>
                     <td>${statusBadge(t.status)}</td>
                     <td>${escHtml(created)}</td>
@@ -715,6 +738,11 @@
 
         function escAttr(s) {
             return s.replace(/&/g,'&amp;').replace(/'/g,'&#39;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        }
+
+        function dirOf(p) {
+            const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+            return i >= 0 ? p.substring(0, i) : '';
         }
 
         // ── Copy download URL ──
