@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, render_template, request, jsonify, send_from_directory
 import os
 import subprocess
 import threading
@@ -88,6 +88,21 @@ def index():
     return render_template('index.html')
 
 
+@app.route('/download/<path:filepath>')
+def download_file(filepath):
+    """Serve a file under SCRIPT_DIR for direct download (wget-compatible)."""
+    base = Path(SCRIPT_DIR).resolve()
+    target = (base / filepath).resolve()
+    # 路径穿越防护：确保解析后的路径仍在 SCRIPT_DIR 内
+    try:
+        target.relative_to(base)
+    except ValueError:
+        return jsonify({'success': False, 'error': '非法路径'}), 403
+    if not target.is_file():
+        return jsonify({'success': False, 'error': '文件不存在'}), 404
+    return send_from_directory(str(base), filepath, as_attachment=True)
+
+
 @app.route('/api/browse', methods=['POST'])
 def browse():
     data = request.json
@@ -98,13 +113,22 @@ def browse():
         path = Path(current_path)
         if not path.exists() or not path.is_dir():
             return jsonify({'success': False, 'error': '路径不存在或不是目录'}), 400
+        base = Path(SCRIPT_DIR).resolve()
         items = []
         for d in sorted(path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-            items.append({
+            item = {
                 'name': d.name,
                 'path': str(d.resolve()).replace('\\', '/'),
                 'is_dir': d.is_dir()
-            })
+            }
+            # 为 SCRIPT_DIR 内的文件生成下载 URL
+            if not d.is_dir():
+                try:
+                    rel = d.resolve().relative_to(base)
+                    item['download_url'] = '/download/' + rel.as_posix()
+                except ValueError:
+                    pass
+            items.append(item)
         current_resolved = path.resolve()
         parent_resolved = current_resolved.parent
         parent_path = None
