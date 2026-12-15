@@ -36,6 +36,14 @@ class SubtitleError(RuntimeError):
     """Raised when subtitle generation fails."""
 
 
+class ASRNoWordsError(SubtitleError):
+    """Raised when the ASR service reports that an audio chunk contains no recognizable words.
+
+    This usually means the chunk is silence, music, or noise only. It is not a
+    service failure, so callers should skip the chunk instead of aborting the run.
+    """
+
+
 def run_command(cmd: List[str]) -> None:
     print("+ " + " ".join(cmd), file=sys.stderr)
     try:
@@ -126,12 +134,16 @@ def upload_audio_local(audio_path: Path, oss_key: str, args: argparse.Namespace)
 
 
 def delete_local_oss_audio(args: argparse.Namespace) -> None:
-    """Remove the per-process local OSS directory after the subtitle file is written."""
+    """Remove the per-process local OSS directory once the ASR tasks no longer need it.
+
+    Safe to call multiple times; does nothing if the directory is already gone.
+    """
     pid_dir = getattr(args, "local_pid_dir", None)
-    if not pid_dir:
+    if not pid_dir or not pid_dir.exists():
         return
     try:
         shutil.rmtree(str(pid_dir))
+        print(f"Deleted local OSS directory: {pid_dir}", file=sys.stderr)
     except OSError as exc:
         print(f"warning: failed to delete local OSS directory {pid_dir}: {exc}", file=sys.stderr)
 
@@ -187,6 +199,19 @@ def submit_asr(audio_url: str, api_key: str, audio_language: str, model: str) ->
     return task_id
 
 
+ASR_NO_WORDS_CODE = "ASR_RESPONSE_HAVE_NO_WORDS"
+
+
+def asr_output_is_no_words(output: Dict[str, Any]) -> bool:
+    """Return True when a failed ASR task result only indicates silence / no speech."""
+    if str(output.get("code", "")).upper() == ASR_NO_WORDS_CODE:
+        return True
+    results = output.get("results") or []
+    return bool(results) and all(
+        str(item.get("code", "")).upper() == ASR_NO_WORDS_CODE for item in results
+    )
+
+
 def poll_asr(task_id: str, api_key: str, interval: int, timeout: int) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     deadline = time.time() + timeout
@@ -204,6 +229,8 @@ def poll_asr(task_id: str, api_key: str, interval: int, timeout: int) -> str:
                     return result["transcription_url"]
             raise SubtitleError(f"ASR task succeeded but no transcription_url was returned: {output}")
         if last_status == "FAILED":
+            if asr_output_is_no_words(output):
+                raise ASRNoWordsError(f"ASR task returned no recognizable words: {output}")
             raise SubtitleError(f"ASR task failed: {output}")
 
         time.sleep(interval)
@@ -329,7 +356,16 @@ def transcribe_audio_chunk(
         audio_url = upload_audio(chunk_audio_path, args.bucket, oss_key)
     print(f"Uploaded audio URL: {audio_url}", file=sys.stderr)
     task_id = submit_asr(audio_url, args.api_key, args.audio_language, args.model)
-    transcription_url = poll_asr(task_id, args.api_key, args.poll_interval, args.timeout)
+    try:
+        transcription_url = poll_asr(task_id, args.api_key, args.poll_interval, args.timeout)
+    except ASRNoWordsError:
+        print(
+            f"warning: ASR chunk {chunk['index']} "
+            f"({chunk['start_ms'] / 60000:.2f}-{chunk['end_ms'] / 60000:.2f} min) "
+            f"contains no recognizable speech; skipping this chunk",
+            file=sys.stderr,
+        )
+        return []
     transcription = download_transcription(transcription_url)
 
     mapped: List[Dict[str, Any]] = []
@@ -397,9 +433,16 @@ def transcribe_audio_with_splitting(audio_path: Path, video_stem: str, work_dir:
             except Exception as exc:
                 raise SubtitleError(f"ASR chunk {chunk_index} failed: {exc}") from exc
 
+    # All ASR tasks are finished downloading the audio, so the copied local files are no longer needed.
+    delete_local_oss_audio(args)
+
     all_sentences: List[Dict[str, Any]] = []
     for _chunk_index, chunk_sentences in sorted(results, key=lambda x: x[0]):
         all_sentences.extend(chunk_sentences)
+    if not all_sentences:
+        raise SubtitleError(
+            "All ASR chunks returned no recognizable speech; cannot generate subtitles"
+        )
     return remove_near_duplicate_sentences(all_sentences)
 
 
@@ -734,11 +777,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--llm_model", default=DEFAULT_LLM_MODEL, help=f"LLM model for translation. Default: {DEFAULT_LLM_MODEL}")
     parser.add_argument("--translate_chunk_size", type=int, default=64, help="Subtitle entries per translation chunk. Default: 64")
     parser.add_argument("--translate_chunk_overlap", type=int, default=4, help="Overlapping entries between translation chunks. Default: 4")
-    parser.add_argument("--max_trans_thread", type=int, default=8, help="Maximum concurrent LLM translation API calls. Default: 8")
+    parser.add_argument("--max_trans_thread", type=int, default=64, help="Maximum concurrent LLM translation API calls. Default: 64")
     parser.add_argument("--llm_timeout", type=int, default=300, help="LLM API read timeout in seconds. Default: 300")
     parser.add_argument("--llm_retries", type=int, default=3, help="LLM API retry attempts per translation chunk. Default: 3")
     parser.add_argument("-cut_audio_len", "--cut_audio_len", type=float, default=10.0, help="Audio chunk length in minutes for ASR splitting. Uses 1-minute overlap. Default: 10")
-    parser.add_argument("-asr_thread", "--asr_thread", type=int, default=2, help="Maximum concurrent ASR chunk tasks. Default: 2")
+    parser.add_argument("-asr_thread", "--asr_thread", type=int, default=4, help="Maximum concurrent ASR chunk tasks. Default: 4")
     return parser.parse_args()
 
 
